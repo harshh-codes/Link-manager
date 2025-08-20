@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Link Manager</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #f9f9f9;
+      color: #333;
+    }
+
+    h1 {
+      text-align: center;
+    }
+
+    form, .search-bar {
+      max-width: 500px;
+      margin: 10px auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    form input, .search-bar input, button {
+      padding: 10px;
+      font-size: 1em;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+
+    button {
+      background: #007bff;
+      color: #fff;
+      cursor: pointer;
+      border: none;
+      transition: background 0.3s;
+    }
+
+    button:hover {
+      background: #0056b3;
+    }
+
+    ul {
+      max-width: 500px;
+      margin: 20px auto;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      background: #fff;
+      margin: 8px 0;
+      padding: 12px;
+      border-radius: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    li a {
+      text-decoration: none;
+      color: #007bff;
+    }
+
+    li a:hover {
+      text-decoration: underline;
+    }
+
+    .tags {
+      font-size: 0.85em;
+      color: #666;
+      margin-left: 8px;
+    }
+
+    .delete-btn {
+      background: #dc3545;
+      border: none;
+      color: white;
+      padding: 6px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .delete-btn:hover {
+      background: #a71d2a;
+    }
+
+    /* Mobile Responsive */
+    @media (max-width: 600px) {
+      form, .search-bar {
+        flex-direction: column;
+      }
+
+      li {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .delete-btn {
+        margin-top: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>Link Manager (Supabase)</h1>
+
+  <!-- Form to add links -->
+  <form id="linkForm">
+    <input type="text" id="name" placeholder="Link name" required>
+    <input type="url" id="url" placeholder="https://example.com" required>
+    <input type="text" id="tags" placeholder="Tags (comma separated)">
+    <button type="submit">Add Link</button>
+  </form>
+
+  <!-- Search bar -->
+  <div class="search-bar">
+    <input type="text" id="search" placeholder="Search by name or tags...">
+  </div>
+
+  <!-- Links list -->
+  <ul id="linkList"></ul>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js";
+
+    const SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
+    const SUPABASE_KEY = "YOUR_PUBLIC_ANON_KEY";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const linkForm = document.getElementById("linkForm");
+    const linkList = document.getElementById("linkList");
+    const searchInput = document.getElementById("search");
+
+    // Fetch and render links
+    async function fetchLinks(search = "") {
+      let { data, error } = await supabase
+        .from("links")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error(error);
+        return;
+      }
+
+      if (search) {
+        data = data.filter(link =>
+          link.name.toLowerCase().includes(search.toLowerCase()) ||
+          (link.tags && link.tags.some(tag => tag.toLowerCase().includes(search.toLowerCase())))
+        );
+      }
+
+      renderLinks(data);
+    }
+
+    // Render list
+    function renderLinks(links) {
+      linkList.innerHTML = "";
+      links.forEach(link => {
+        const li = document.createElement("li");
+        const tags = link.tags ? link.tags.join(", ") : "";
+        li.innerHTML = `
+          <div>
+            <a href="${link.url}" target="_blank">${link.name}</a>
+            <span class="tags">[${tags}]</span>
+          </div>
+          <button class="delete-btn" data-id="${link.id}">Delete</button>
+        `;
+
+        // Delete event
+        li.querySelector(".delete-btn").addEventListener("click", async () => {
+          const { error } = await supabase.from("links").delete().eq("id", link.id);
+          if (error) {
+            console.error(error);
+          } else {
+            fetchLinks(searchInput.value);
+          }
+        });
+
+        linkList.appendChild(li);
+      });
+    }
+
+    // Add link
+    linkForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("name").value;
+      const url = document.getElementById("url").value;
+      const tags = document.getElementById("tags").value.split(",").map(t => t.trim());
+
+      const { error } = await supabase.from("links").insert([{ name, url, tags }]);
+      if (error) {
+        console.error(error);
+      } else {
+        linkForm.reset();
+        fetchLinks(searchInput.value);
+      }
+    });
+
+    // Search
+    searchInput.addEventListener("input", (e) => {
+      fetchLinks(e.target.value);
+    });
+
+    // Realtime subscription
+    supabase
+      .channel("links")
+      .on("postgres_changes", { event: "*", schema: "public", table: "links" }, () => {
+        fetchLinks(searchInput.value);
+      })
+      .subscribe();
+
+    // Initial fetch
+    fetchLinks();
+  </script>
+</body>
+</html>
